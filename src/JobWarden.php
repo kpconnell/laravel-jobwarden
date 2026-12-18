@@ -255,7 +255,7 @@ class JobWarden
                 'state' => $eligible ? JobState::Queued : JobState::Pending,
                 'max_attempts' => (int) ($options['max_attempts'] ?? config('jobwarden.retry.max_attempts', 4)),
                 'attempt_count' => 0,
-                'max_runtime_sec' => $options['max_runtime_sec'] ?? config('jobwarden.stuck.max_runtime_sec'),
+                'max_runtime_sec' => Job::runtimeCeiling($options['max_runtime_sec'] ?? null),
                 'backoff_strategy' => $options['backoff_strategy'] ?? config('jobwarden.retry.backoff.strategy'),
                 'batch_id' => $options['batch_id'] ?? null,
                 'schedule_id' => $options['schedule_id'] ?? null,

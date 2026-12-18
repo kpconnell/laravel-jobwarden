@@ -233,7 +233,7 @@ available_at       timestamptz        -- not claimable before this (schedule/bac
 max_attempts       int default 1
 attempt_count      int default 0
 current_attempt_id uuid null fk -> job_attempts
-max_runtime_sec    int null           -- expected runtime ceiling for stuck detection
+max_runtime_sec    int null           -- expected runtime ceiling, per attempt; null = none
 backoff_strategy   varchar null       -- fixed|exponential|custom (+ base/cap in params)
 cancel_requested   boolean default false   -- desired-state flag for distributed cancel/stop
 cancel_mode        varchar null            -- cancel|stop|skip
@@ -469,7 +469,7 @@ JobWarden **does not require per-job heartbeats from job code.** It establishes 
 - **Direct verification (host alive).** A live process is checked locally: PID exists and `/proc/<pid>` start-time + `proc_nonce` match the stamp. This requires **no heartbeat cooperation from the job code itself** — a CPU-bound 4-hour job is verifiably alive while doing zero liveness work. (It says nothing about *progress*, graceful cancellation, or side-effect safety — those are separate, see below and §11a.) PIDs are host-local, so this check only works *on the same host* (§5.4, local reaper).
 - **The host heartbeat/lease (host dead).** One coarse signal per host (`workers.heartbeat_at`), refreshed against the **DB clock** to avoid cross-host clock skew. Its absence is the only timeout in the system, and it exists solely to catch hosts that can no longer verify themselves (power loss, panic, partition).
 - **Fencing token.** `fencing_token` is a monotonic per-job **epoch**, incremented on every orphan/reclaim. Every state-changing write carries the current token; a stale-token write — a zombie that wakes after a GC pause, or a partitioned worker reconnecting — is rejected and recorded as a reconciliation event rather than clobbering state. This enforces **at most one *database-authoritative* attempt per job**. It does **not** guarantee only one physical process is running: a partitioned or isolated host can keep executing side effects until it self-fences (§5.4), so non-idempotent jobs remain indeterminate until reconciled (§11a). `proc_nonce` is the unrelated random process identity used for stamp verification; the two are distinct (epoch vs identity).
-- **Progress is separate.** Optional progress updates (and `max_runtime_sec`) detect a process that is alive and verified but *not advancing* → surfaced as **stuck**, a distinct condition handled by an operator, never auto-reaped.
+- **Progress is separate.** Liveness says nothing about whether a job is advancing. `max_runtime_sec` is the proxy: a running attempt that outlives it is surfaced as **over runtime**, a distinct condition handled by an operator, never auto-reaped. It is elapsed time only; progress-staleness detection is not implemented.
 
 ### 5.4 Three tiers of detection — two reapers
 
@@ -508,7 +508,7 @@ Because only one reaper does cross-host work, there is no reaper-vs-reaper conte
 
 **The partition hazard (network isolation).** An isolated-but-alive host passes Tier 2 (its processes are genuinely running) yet fails Tier 3 (its lease can't reach the DB) — so the global reaper hands its jobs elsewhere while it may still be running them. Two defenses: (a) `fencing_token` fencing rejects the isolated host's writes once the partition heals, protecting DB state; and (b) the local reaper **self-fences** — if it cannot refresh its host lease within the TTL, it `SIGKILL`s its children, assuming it has already been reaped — bounding the duplicate *side-effect* window. For non-idempotent jobs this still lands in the indeterminate/reconcile bucket: fencing protects the database, not the outside world.
 
-**Stuck (not dead).** A `running` attempt that verifies alive but has `now - started_at > max_runtime_sec` (or stale progress) is flagged for operator attention — never auto-orphaned.
+**Over runtime (not dead).** A `running` job whose current attempt has `now - started_at > max_runtime_sec` is flagged for operator attention — never auto-orphaned. The clock is the attempt's, so a retry starts fresh.
 
 **Recovery decision** (per orphaned job, by whichever reaper orphaned it): if `idempotent = true` and `attempt_count < max_attempts`, `orphaned → retrying` (`available_at = now + backoff`) → `queued`, minting a fresh attempt. Otherwise `orphaned → failed` with the reason recorded — or *park* in `orphaned` for explicit operator restart, per config.
 
@@ -543,7 +543,7 @@ A lighter **in-process mode** (run the handler inside the worker loop) is availa
 | Graceful cancel/stop | supervisor sends `SIGTERM` to child; handler runs shutdown hook | attempt `running → stopped`/`canceled` |
 | Forced termination | `SIGKILL` after grace period | attempt `stopped`; `term_signal = 9` recorded |
 | Child crash / OOM (host alive) | **Tier 1**: supervisor `waitpid` (instant, with exit code) | attempt `running → failed` |
-| Stalled (alive but wedged) | stamp verifies alive, but no progress / over `max_runtime_sec` | flagged **stuck** (not orphaned) |
+| Stalled (alive but wedged) | stamp verifies alive, but over `max_runtime_sec` | flagged **over runtime** (not orphaned) |
 | Supervisor dies (host alive) | **Tier 2**: local reaper finds reparented children via stamp (seconds) | that supervisor's attempts → `orphaned` |
 | Supervisor graceful shutdown | supervisor catches `SIGTERM` → `state=draining`, stops claiming, drains children | worker `active → draining → stopped` |
 | Host power loss / panic / partition | **Tier 3**: global reaper, host lease expired (≤ ~40s) | all attempts stamped to that `host_id` → `orphaned` |
@@ -640,7 +640,7 @@ Because the database is authoritative, observability is **queries over durable t
 | What failed and why? | `state='failed'` + `last_error` + the failing attempt's `error` and logs. |
 | Which process owns this job? | `current_attempt.worker_id`, `pid`, `hostname`. |
 | Is it alive or orphaned? | `attempt.state` + stamp verification (PID/start-time match); host lease (`workers.heartbeat_at`) freshness. |
-| Stuck beyond expected runtime? | `running` AND `now - started_at > max_runtime_sec`. |
+| Over its expected runtime? | `running` AND `now - current attempt's started_at > max_runtime_sec`. |
 | What has it logged so far? | `job_logs WHERE attempt_id = ? ORDER BY seq`. |
 | What inputs/context were used? | `jobs.params`, request/response `job_artifacts`. |
 | Scheduler health? | `workers` role=`scheduler` heartbeat freshness; `schedules.last_evaluated_at` staleness. |
@@ -686,7 +686,7 @@ Every action writes a `job_events` row with `actor_type='operator'`, the actor i
 | `jobwarden:prune` | Retention cleanup. |
 
 ### 10.3 Configuration (`config/jobwarden.php`)
-Connection & `table_prefix`; ID strategy; host-lease `heartbeat_interval` (default 10s) and `missed_beats` (default 3) — together the host-down detection budget (≈40s, independent of job runtime, the *only* timeout); `local_scan_interval` (Tier 2 stamp-verification cadence); `self_fence_ttl` (when a local reaper kills its children on lost connectivity); `claim_batch_size`; default `max_attempts` + backoff; `max_runtime_sec` / progress-stale thresholds for stuck detection; scheduler `tick_interval` and default `missed_policy`/`overlap_policy`; supervisor default `capacity` and execution mode (child vs in-process); log retention days; optional Redis signaling (`enabled`, connection, channels).
+Connection & `table_prefix`; ID strategy; host-lease `heartbeat_interval` (default 10s) and `missed_beats` (default 3) — together the host-down detection budget (≈40s, independent of job runtime, the *only* timeout); `local_scan_interval` (Tier 2 stamp-verification cadence); `self_fence_ttl` (when a local reaper kills its children on lost connectivity); `claim_batch_size`; default `max_attempts` + backoff; `max_runtime_sec` (runtime ceiling); scheduler `tick_interval` and default `missed_policy`/`overlap_policy`; supervisor default `capacity` and execution mode (child vs in-process); log retention days; optional Redis signaling (`enabled`, connection, channels).
 
 ### 10.4 Runbook scenarios (all recover from durable state)
 - **Plug pulled on a host running a 4-hour job** (Tier 3) → the host lease stops refreshing; the global reaper declares the host dead and orphans every attempt stamped to that `host_id` within the budget (≈40s, *not* 4 hours) → idempotent jobs auto-retry elsewhere; non-idempotent jobs park for operator restart.
@@ -694,7 +694,7 @@ Connection & `table_prefix`; ID strategy; host-lease `heartbeat_interval` (defau
 - **A supervisor dies, host still up** (Tier 2) → its children reparent to init; the local reaper finds them via the stamp within `local_scan_interval` and orphans them.
 - **A host is network-partitioned but alive** → the global reaper reaps it remotely; the local reaper, unable to refresh its lease within `self_fence_ttl`, `SIGKILL`s its own children; `fencing_token` rejects any late writes when the partition heals.
 - **Scheduler was down for an hour** → on restart, the evaluation window detects missed occurrences and applies each schedule's `missed_policy`; `schedule_runs` shows exactly what was caught up or skipped.
-- **A job wedges** (process alive and stamp-verified, no progress) → flagged **stuck** (not orphaned) and surfaced to an operator, even though a PID exists.
+- **A job wedges** (process alive and stamp-verified, no progress) → flagged **over runtime** once past `max_runtime_sec` (not orphaned) and surfaced to an operator, even though a PID exists.
 - **Duplicate-ownership attempt** → impossible under `SKIP LOCKED` + `fencing_token` fencing; a stale-token write is rejected and recorded as a reconciliation event.
 
 ---

@@ -30,15 +30,15 @@
                 <div class="panel-head">
                     <span class="sdot h-red"></span>
                     <span class="panel-title">Needs attention</span>
-                    <span class="panel-note">orphaned · failed · stuck</span>
+                    <span class="panel-note">orphaned · failed · over runtime</span>
                     <a class="btn-link" style="margin-left:auto" href="{{ route('jobwarden.jobs') }}" wire:navigate>View all →</a>
                 </div>
                 <div>
                     @forelse ($attention as $job)
-                        <div class="tbl-row click" style="grid-template-columns:96px minmax(0,1fr) 66px auto;padding-top:6px;padding-bottom:6px"
+                        <div class="tbl-row click" style="grid-template-columns:108px minmax(0,1fr) 66px auto;padding-top:6px;padding-bottom:6px"
                              data-jw-href="{{ route('jobwarden.jobs.show', $job->id) }}">
-                            @if ($job->getAttribute('is_stuck'))
-                                <span class="badge h-amber"><span class="sdot pulse"></span>stuck</span>
+                            @if ($job->getAttribute('is_over_runtime'))
+                                <span class="badge h-amber" title="Still running, but past its max_runtime_sec of {{ $job->max_runtime_sec }}s"><span class="sdot pulse"></span>over runtime</span>
                             @else
                                 @include('jobwarden::partials.state-badge', ['state' => $job->state])
                             @endif

@@ -609,7 +609,7 @@ to set values (env vs publish, the `config:cache` caveat) — see
 | `JOBWARDEN_LOCAL_SCAN_INTERVAL` | 5 | Tier-2 local reaper scan cadence. |
 | `JOBWARDEN_LOCAL_LEASE_TTL` | 15 | Per-host lease TTL electing the single active local reaper. |
 | `JOBWARDEN_BUNDLE_REAPER` | true | Whether `jobwarden:work` bundles its own reaper (`false` for advanced splits). |
-| `JOBWARDEN_MAX_RUNTIME_SEC` | — | Kill/flag a job child that runs past this budget. |
+| `JOBWARDEN_MAX_RUNTIME_SEC` | — | Flag (never kill) a running job whose current attempt outlives this many seconds. |
 
 **Recovery latency ≈ `HEARTBEAT_INTERVAL × MISSED_BEATS`** (default ~30s) — the window
 between a worker box dying and its jobs being re-queued. Lower it for faster recovery

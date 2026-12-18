@@ -306,8 +306,9 @@ public function handle(JobContext $context): void
 Cooperation is an optimization, never a requirement: a handler that ignores the
 flag is SIGKILLed after the grace period and recorded `stopped`, and recovery
 proceeds from the idempotency guard as usual. Correctness never depends on the
-handler checking it. Set `max_runtime_sec` so a hung run is reaped rather than
-trusted forever.
+handler checking it. Set `max_runtime_sec` so a run that outlives its
+expected time is flagged **over runtime** for an operator; it is never killed for
+it, so stop the job yourself if it really is hung.
 
 ## Events
 

@@ -1054,7 +1054,7 @@ components:
           format: uuid
         max_runtime_sec:
           type: [integer, "null"]
-          description: Past this, an alive+verified running job is surfaced as STUCK for an operator — never auto-reaped.
+          description: Seconds the current attempt may run before the job is surfaced to an operator as over runtime — never auto-reaped. Null means no ceiling.
         backoff_strategy:
           $ref: "#/components/schemas/BackoffStrategy"
         cancel_requested:

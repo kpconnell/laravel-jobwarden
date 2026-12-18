@@ -130,11 +130,16 @@ worker row `stopped`, exactly like a normal clean exit — it is not treated as
 abandoned attempt is still recovered once that worker's heartbeat goes stale
 (after the budget above), just not instantly.
 
-### Stuck detection
+### Runtime ceiling
 
 | Env var | Default | Effect |
 |---|---|---|
-| `JOBWARDEN_MAX_RUNTIME_SEC` | *(unset)* | Flag a child that is alive + verified but has run longer than this. Never auto-reaped — surfaced for an operator. |
+| `JOBWARDEN_MAX_RUNTIME_SEC` | *(unset)* | Default `max_runtime_sec` for every new job, including batch members and scheduled runs. A running job whose current attempt outlives it is shown as **over runtime** on the dashboard overview. Unset, empty, or `0` = no ceiling. |
+
+This is elapsed time only: it does not check whether the job is advancing, and it
+never kills, retries, or orphans anything — the job stays `running`. The clock
+restarts with each attempt. A dispatch can set its own `max_runtime_sec`, or pass
+`0` to opt out of the default. Changing the default affects new jobs only.
 
 ### Scheduler
 

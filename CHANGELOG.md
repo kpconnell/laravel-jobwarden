@@ -4,6 +4,34 @@ All notable changes to `laravel-jobwarden` are documented here. The format follo
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+The dashboard's "stuck" flag fired on healthy jobs. No migrations.
+
+### Fixed
+- **An unset `JOBWARDEN_MAX_RUNTIME_SEC` meant a ceiling of 0 seconds, not "none".**
+  The config compared `env()` to `false`, but an unset variable is `null`, so every
+  directly dispatched job was stored with `max_runtime_sec = 0` and listed as stuck
+  about a second after it started. Unset, empty, and `0` now all mean no ceiling.
+  Rows already holding a `0`, and apps that published the old config, are handled
+  too: the flag ignores a non-positive ceiling and new jobs store `null`.
+- **A retried job inherited the clock of its earlier attempts.** The flag measured
+  from `jobs.started_at`, which keeps the first start across retries. It now
+  measures the current attempt, from its start or, until the child reports in, its
+  claim.
+- **Batch members and scheduled runs ignored the ceiling.** Neither path stored
+  `max_runtime_sec`, so the configured default never applied and a batch member's
+  own `max_runtime_sec` option was silently dropped. If you have a default set,
+  expect these jobs to be flagged when they outrun it.
+- `docs/JOB-AUTHORING.md` and `docs/HOSTING.md` said a job past its ceiling is reaped
+  or killed. It is only flagged.
+
+### Changed
+- The overview badge reads **over runtime** instead of "stuck": it is elapsed time,
+  not a check on whether the job is advancing. `Job::stuck()` keeps its name.
+- An explicit `max_runtime_sec` of `0` in a PHP dispatch opts that job out of the
+  configured default.
+
 ## [1.19.0] - 2026-09-17
 
 Skip: an operator's verdict that a DAG node's outcome does not matter. One

@@ -120,13 +120,15 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Stuck detection (alive + verified, but not advancing) — never auto-reaped
+    | Runtime ceiling ("over runtime" on the dashboard) — never auto-reaped
     |--------------------------------------------------------------------------
+    | Flags a running job whose CURRENT attempt has outlived this many seconds,
+    | for an operator to look at. It is a stopwatch, not a progress check, and it
+    | changes nothing about the job. Unset, empty, or 0 = no ceiling. A dispatch
+    | may set its own max_runtime_sec (0 opts that job out of this default).
     */
     'stuck' => [
-        'max_runtime_sec' => env('JOBWARDEN_MAX_RUNTIME_SEC') !== false
-            ? (int) env('JOBWARDEN_MAX_RUNTIME_SEC')
-            : null,
+        'max_runtime_sec' => max(0, (int) env('JOBWARDEN_MAX_RUNTIME_SEC', 0)) ?: null,
     ],
 
     /*

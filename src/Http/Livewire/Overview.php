@@ -52,12 +52,12 @@ final class Overview extends Component
             ->filter(fn ($d) => $d['count'] > 0)
             ->values();
 
-        // Orphaned/failed park for an operator; stuck (alive but past its
-        // runtime ceiling) is surfaced here too — it is never auto-reaped.
+        // Orphaned/failed park for an operator; a running job past its runtime
+        // ceiling is surfaced here too — it is never auto-reaped.
         $attention = Job::query()->whereIn('state', ['orphaned', 'failed'])
             ->orderByDesc('id')->limit(6)->withDisplayEpochs()->get()
             ->concat(Job::query()->stuck()->orderByDesc('id')->limit(3)->withDisplayEpochs()->get()
-                ->each(fn (Job $j) => $j->setAttribute('is_stuck', true)));
+                ->each(fn (Job $j) => $j->setAttribute('is_over_runtime', true)));
 
         return view('jobwarden::livewire.overview', [
             'states' => $states,

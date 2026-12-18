@@ -32,14 +32,13 @@ final class ObservabilityTest extends TestCase
         Job::create(['job_class' => 'X', 'state' => JobState::Pending]);
         Job::create(['job_class' => 'X', 'state' => JobState::Failed]);
         Job::create(['job_class' => 'X', 'state' => JobState::Orphaned]);
-        // stuck: running, past its runtime ceiling.
-        Job::create(['job_class' => 'X', 'state' => JobState::Running, 'max_runtime_sec' => 10, 'started_at' => now()->subMinute()]);
+        // A second running job. The stuck scope has its own test: RuntimeCeilingTest.
+        Job::create(['job_class' => 'X', 'state' => JobState::Running, 'started_at' => now()->subMinute()]);
 
         $this->assertSame(2, Job::running()->count());
         $this->assertSame(2, Job::waiting()->count()); // queued + pending
         $this->assertSame(1, Job::failed()->count());
         $this->assertSame(1, Job::orphaned()->count());
-        $this->assertSame(1, Job::stuck()->count());
     }
 
     public function test_prune_deletes_old_terminal_jobs_with_their_children_and_keeps_recent(): void

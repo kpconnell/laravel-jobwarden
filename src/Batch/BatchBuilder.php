@@ -89,7 +89,7 @@ final class BatchBuilder
      * @param  string[]  $dependsOn  local keys of jobs that must succeed first
      * @param  array<string,mixed>  $options  idempotent, max_attempts, priority,
      *                                         available_at (delay/stagger), name,
-     *                                         backoff_strategy, tags, …
+     *                                         backoff_strategy, max_runtime_sec, tags, …
      * @param  string[]  $dependsOnCompletion  local keys of jobs that must merely
      *                                          END first, whatever their outcome —
      *                                          `finally` semantics for cleanup /
@@ -206,6 +206,7 @@ final class BatchBuilder
                     'state' => $eligible ? JobState::Queued : JobState::Pending,
                     'max_attempts' => (int) ($spec['options']['max_attempts'] ?? config('jobwarden.retry.max_attempts', 4)),
                     'attempt_count' => 0,
+                    'max_runtime_sec' => Job::runtimeCeiling($spec['options']['max_runtime_sec'] ?? null),
                     'backoff_strategy' => $spec['options']['backoff_strategy'] ?? config('jobwarden.retry.backoff.strategy'),
                 ]);
                 // available_at/queued_at from the DB clock (see JobWarden::dispatch()).

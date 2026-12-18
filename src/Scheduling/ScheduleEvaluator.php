@@ -203,6 +203,7 @@ final class ScheduleEvaluator
             // non-idempotent runs are single-shot (they park, they don't retry).
             'max_attempts' => (int) ($schedule->max_attempts ?? ($schedule->idempotent ? 3 : 1)),
             'attempt_count' => 0,
+            'max_runtime_sec' => Job::runtimeCeiling(),
         ]);
 
         // available_at / queued_at on the DB clock, exactly as JobWarden::dispatch()

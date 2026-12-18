@@ -166,22 +166,49 @@ class Job extends JobWardenModel
     }
 
     /**
-     * Alive and verified, but past its expected runtime ceiling — surfaced as
-     * STUCK for an operator, never auto-reaped (spec §5.4).
+     * The runtime ceiling a new job is created with: the dispatch's own value,
+     * else the configured default. Anything not positive means "no ceiling" —
+     * so an explicit 0 opts one job out of the default, and an app still holding
+     * a published config that resolves an unset env var to 0 stores null.
+     * Every path that creates a job resolves it here.
+     */
+    public static function runtimeCeiling(mixed $maxRuntimeSec = null): ?int
+    {
+        $ceiling = (int) ($maxRuntimeSec ?? config('jobwarden.stuck.max_runtime_sec'));
+
+        return $ceiling > 0 ? $ceiling : null;
+    }
+
+    /**
+     * Running, but past its runtime ceiling — surfaced to an operator as "over
+     * runtime", never auto-reaped (spec §5.4). Purely elapsed time: it says
+     * nothing about whether the job is advancing.
+     *
+     * The clock is the CURRENT attempt's, not the job's: jobs.started_at keeps
+     * the first start across retries, so it would charge a fresh attempt for
+     * earlier attempts and their backoff. An attempt whose child has not reported
+     * in yet has no started_at; its claim time stands in, so a child wedged
+     * during boot is still caught.
      */
     public function scopeStuck($query)
     {
         $conn = $query->getConnection();
-        $cutoff = match ($conn->getDriverName()) {
-            'pgsql' => "started_at < CURRENT_TIMESTAMP - (max_runtime_sec * interval '1 second')",
-            'sqlite' => "started_at < datetime('now', '-' || max_runtime_sec || ' seconds')",
-            'mysql', 'mariadb' => 'started_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL max_runtime_sec SECOND)',
+        $grammar = $conn->getQueryGrammar();
+        $ceiling = $grammar->wrap($this->qualifyColumn('max_runtime_sec'));
+        $attempt = new JobAttempt;
+        $started = 'coalesce('.$grammar->wrap($attempt->qualifyColumn('started_at'))
+            .', '.$grammar->wrap($attempt->qualifyColumn('created_at')).')';
+
+        $overdue = match ($conn->getDriverName()) {
+            'pgsql' => "{$started} < CURRENT_TIMESTAMP - ({$ceiling} * interval '1 second')",
+            'sqlite' => "{$started} < datetime('now', '-' || {$ceiling} || ' seconds')",
+            'mysql', 'mariadb' => "{$started} < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL {$ceiling} SECOND)",
             default => '1=0',
         };
 
         return $query->where('state', JobState::Running->value)
-            ->whereNotNull('max_runtime_sec')
-            ->whereNotNull('started_at')
-            ->whereRaw($cutoff);
+            // > 0, not just NOT NULL: older rows may hold a 0 that meant "unset".
+            ->where('max_runtime_sec', '>', 0)
+            ->whereHas('currentAttempt', fn ($q) => $q->whereRaw($overdue));
     }
 }

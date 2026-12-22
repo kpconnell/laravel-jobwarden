@@ -4,6 +4,27 @@ All notable changes to `laravel-jobwarden` are documented here. The format follo
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.19.2] - 2026-12-22
+
+An expired session broke the dashboard, and the auth gate did not cover open tabs.
+No migrations. No new configuration.
+
+### Security
+- **`JobWarden::auth()` was not applied to Livewire updates.** It ran when a page
+  loaded, but not on the polls and actions sent from it, so someone whose access was
+  revoked could keep watching, and retry, cancel, stop or skip jobs, from a tab they
+  already had open. Those requests now get a 403. The callback therefore runs on every
+  poll as well as every page load: keep it cheap.
+
+### Fixed
+- **A dashboard left open past its session's end turned into a broken page.** The
+  failed polls left Livewire's error dialog stuck behind the page, and polling stopped
+  for good. The page now says the session expired and offers a reload, which hands over
+  to the host app's own login. Losing access is reported the same way.
+- **A network drop or a 502/503/504 no longer opens an error dialog.** The page shows
+  "Connection lost", keeps polling, and recovers by itself. Other errors show a brief
+  message, or Livewire's dialog when `app.debug` is on.
+
 ## [1.19.1] - 2026-12-18
 
 The dashboard's "stuck" flag fired on healthy jobs. No migrations.

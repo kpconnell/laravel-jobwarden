@@ -33,6 +33,30 @@ final class DashboardShellTest extends TestCase
         $this->get('jobwarden')->assertOk()->assertSee('Overview');
     }
 
+    public function test_the_gate_guards_livewire_updates_from_an_open_page(): void
+    {
+        $job = Job::create(['job_class' => 'X', 'state' => JobState::Failed]);
+        $html = $this->get(route('jobwarden.jobs.show', $job->id))->assertOk()->getContent();
+
+        preg_match_all('/wire:snapshot="([^"]+)"/', $html, $matches);
+        $snapshot = collect($matches[1])
+            ->map(fn (string $s): string => html_entity_decode($s, ENT_QUOTES))
+            ->first(fn (string $s): bool => json_decode($s, true)['memo']['name'] === 'jobwarden.job-show');
+        $this->assertNotNull($snapshot);
+
+        $update = fn (array $calls) => $this->withHeader('X-Livewire', '')->postJson(
+            app(\Livewire\Mechanisms\HandleRequests\HandleRequests::class)->getUpdateUri(),
+            ['components' => [['snapshot' => $snapshot, 'updates' => [], 'calls' => $calls]]],
+        );
+
+        $update([])->assertOk();
+
+        JobWarden::auth(fn ($request) => false);
+        $update([])->assertForbidden();
+        $update([['path' => '', 'method' => 'retry', 'params' => []]])->assertForbidden();
+        $this->assertSame(JobState::Failed, $job->fresh()->state);
+    }
+
     public function test_all_dashboard_routes_resolve(): void
     {
         $job = Job::create(['job_class' => 'X', 'state' => JobState::Queued]);

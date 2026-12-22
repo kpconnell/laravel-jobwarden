@@ -127,6 +127,11 @@ class JobWardenServiceProvider extends ServiceProvider
         \Livewire\Livewire::component('jobwarden.workers', \JobWarden\Http\Livewire\Workers::class);
         \Livewire\Livewire::component('jobwarden.sidebar', \JobWarden\Http\Livewire\Shell\Sidebar::class);
 
+        // Livewire's update endpoint is its own route: only middleware registered as
+        // persistent is re-applied there. Without this the gate covers page loads
+        // but not polls or operator actions sent from an already-open tab.
+        \Livewire\Livewire::addPersistentMiddleware([\JobWarden\Http\Middleware\Authorize::class]);
+
         Route::group([
             'prefix' => config('jobwarden.dashboard.prefix', 'jobwarden'),
             'middleware' => array_merge(

@@ -64,7 +64,59 @@
         box.querySelector('[data-jw-toast-dot]').className = 'sdot ' + (d.tone === 'error' ? 'h-red' : 'h-green');
         box.hidden = false;
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(function () { box.hidden = true; }, 4000);
+        if (!d.sticky) toastTimer = setTimeout(function () { box.hidden = true; }, 4000);
+    }
+
+    // ---- failed requests ----------------------------------------------------
+    // The page polls, so a failure repeats. Livewire's default is a raw error
+    // dialog, which it re-inserts on every failure: moved while open, it drops
+    // out of the browser's top layer and the page paints over it.
+    var debug = @json((bool) config('app.debug'));
+    var ended = null;           // set once the server refuses this page; only a reload clears it
+    var disconnected = false;
+
+    function showEnded() {
+        var box = document.getElementById('jw-ended');
+        if (!box || !ended || !box.hidden) return;
+        box.querySelector('[data-jw-ended-title]').textContent = ended.title;
+        box.querySelector('[data-jw-ended-msg]').textContent = ended.message;
+        box.hidden = false;
+        box.querySelector('[data-jw-reload]').focus();
+    }
+
+    function onRequestFailed(failure) {
+        var status = failure.status;
+
+        // Includes the requests we abort ourselves once the page has ended.
+        if (ended) { failure.preventDefault(); return; }
+
+        if (status === 401 || status === 419) {
+            failure.preventDefault();
+            ended = { title: 'Session expired', message: 'This page has stopped updating. Reload to sign in again.' };
+            showEnded();
+        } else if (status === 403) {
+            failure.preventDefault();
+            ended = { title: 'Access denied', message: 'You no longer have access to this page, so it has stopped updating.' };
+            showEnded();
+        } else if (status === 502 || status === 503 || status === 504) {
+            // Livewire reports a network failure as 503. Polling carries on.
+            failure.preventDefault();
+            disconnected = true;
+            showToast({ message: 'Connection lost', detail: 'retrying…', tone: 'error', sticky: true });
+        } else if (debug) {
+            // Keep Livewire's error dialog, but never let it re-insert an open one.
+            var stale = document.getElementById('livewire-error');
+            if (stale) stale.remove();
+        } else {
+            failure.preventDefault();
+            showToast({ message: 'Request failed', detail: 'HTTP ' + status, tone: 'error' });
+        }
+    }
+
+    function onRequestSucceeded() {
+        if (!disconnected) return;
+        disconnected = false;
+        showToast({ message: 'Reconnected' });
     }
 
     // ---- topbar: search / refresh / updated-ago -----------------------------
@@ -81,6 +133,8 @@
     document.addEventListener('click', function (e) {
         var t = e.target;
         if (!t || !t.closest) return;
+
+        if (t.closest('[data-jw-reload]')) { window.location.reload(); return; }
 
         var refresh = t.closest('[data-jw-refresh]');
         if (refresh) {
@@ -115,7 +169,7 @@
     function boot(root) { renderTimes(root); syncThemeUI(); }
 
     document.addEventListener('DOMContentLoaded', function () { boot(); });
-    document.addEventListener('livewire:navigated', function () { boot(); tickUpdated(); });
+    document.addEventListener('livewire:navigated', function () { boot(); tickUpdated(); showEnded(); });
     document.addEventListener('livewire:initialized', function () {
         boot();
         window.Livewire.on('jw-toast', function (payload) {
@@ -124,6 +178,11 @@
         });
         window.Livewire.hook('morphed', function (payload) {
             renderTimes(payload && payload.el);
+        });
+        window.Livewire.hook('request', function (ctx) {
+            if (ended) ctx.options.signal = AbortSignal.abort();
+            ctx.fail(onRequestFailed);
+            ctx.succeed(onRequestSucceeded);
         });
         window.Livewire.hook('commit', function (ctx) {
             ctx.succeed(function () { updatedAt = Date.now(); tickUpdated(); });

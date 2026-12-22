@@ -51,6 +51,17 @@
         <span class="t-msg" data-jw-toast-msg></span>
         <span class="t-detail" data-jw-toast-detail></span>
     </div>
+    {{-- Shown by partials/scripts when the server stops accepting this page's
+         requests. Reload hands over to whatever auth the host app uses. --}}
+    <div id="jw-ended" class="modal-ov" role="alertdialog" aria-modal="true" aria-labelledby="jw-ended-title" aria-describedby="jw-ended-msg" hidden>
+        <div class="modal">
+            <div class="modal-head"><b id="jw-ended-title" data-jw-ended-title></b></div>
+            <div class="modal-body" id="jw-ended-msg" data-jw-ended-msg></div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-accent" data-jw-reload>Reload</button>
+            </div>
+        </div>
+    </div>
     @livewireScripts
     @include('jobwarden::partials.scripts')
 </body>

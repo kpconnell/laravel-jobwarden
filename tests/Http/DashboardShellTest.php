@@ -73,6 +73,14 @@ final class DashboardShellTest extends TestCase
         $this->get(route('jobwarden.workers'))->assertOk();
     }
 
+    public function test_the_shell_ships_a_hidden_session_ended_dialog(): void
+    {
+        $this->get('jobwarden')->assertOk()
+            ->assertSee('id="jw-ended"', false)
+            ->assertSee('data-jw-reload', false)
+            ->assertSee("Livewire.hook('request'", false);
+    }
+
     public function test_sidebar_shows_a_red_attention_badge_for_failed_and_orphaned(): void
     {
         Job::create(['job_class' => 'X', 'state' => JobState::Failed]);

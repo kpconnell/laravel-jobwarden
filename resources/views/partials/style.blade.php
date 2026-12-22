@@ -389,6 +389,10 @@ button.dag-lanehead:hover{color:var(--accent)}
 .seg button{flex:1;padding:6px;border-radius:6px;font-size:12px;color:var(--fg-2)}
 .seg button.on{background:var(--panel);color:var(--fg);font-weight:500;box-shadow:var(--shadow)}
 
+#jw-ended{z-index:90}
+#jw-ended[hidden]{display:none}
+#jw-ended .modal{width:400px}
+
 /* ---------- toast ---------- */
 #jw-toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:80;display:flex;align-items:center;gap:10px;padding:10px 15px;background:var(--panel);border:1px solid var(--border-2);border-radius:9px;box-shadow:var(--shadow-lg);animation:jw-toast .2s ease}
 #jw-toast[hidden]{display:none}
